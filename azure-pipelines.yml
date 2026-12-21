@@ -1,0 +1,74 @@
+﻿trigger:
+  branches:
+    include:
+      - main
+      - app-dev
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  tfDir: "$(System.DefaultWorkingDirectory)/parent"
+  azureServiceConnection: "azure-rm-conn"
+
+parameters:
+  - name: action
+    displayName: "Terraform Action"
+    type: string
+    default: "apply"
+    values:
+      - plan
+      - apply
+      - destroy
+
+stages:
+  - stage: Terraform
+    jobs:
+      - job: RunTerraform
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: "latest"
+
+          - task: AzureCLI@2
+            displayName: "Terraform Init & Validate"
+            inputs:
+              azureSubscription: "${{ variables.azureServiceConnection }}"
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: "$(tfDir)"
+              script: |
+                terraform init
+                terraform validate
+
+          - task: AzureCLI@2
+            displayName: "Terraform Plan"
+            inputs:
+              azureSubscription: "${{ variables.azureServiceConnection }}"
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: "$(tfDir)"
+              script: |
+                terraform plan -out=tfplan
+
+          - task: AzureCLI@2
+            displayName: "Terraform Apply"
+            condition: and(succeeded(), eq('${{ parameters.action }}', 'apply'))
+            inputs:
+              azureSubscription: "${{ variables.azureServiceConnection }}"
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: "$(tfDir)"
+              script: |
+                terraform apply -auto-approve tfplan
+
+          - task: AzureCLI@2
+            displayName: "Terraform Destroy"
+            condition: and(succeeded(), eq('${{ parameters.action }}', 'destroy'))
+            inputs:
+              azureSubscription: "${{ variables.azureServiceConnection }}"
+              scriptType: bash
+              scriptLocation: inlineScript
+              workingDirectory: "$(tfDir)"
+              script: |
+                terraform destroy -auto-approve
